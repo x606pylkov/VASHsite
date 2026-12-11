@@ -47,7 +47,6 @@
       transition: background .18s, border-color .18s, color .18s, box-shadow .18s;
     }
     .button:hover { background: #222226; border-color: #414147; }
-    .button:disabled { cursor: wait; opacity: .68; }
     .button-primary { background: var(--green); border-color: var(--green); color: #052219; }
     .button-primary:hover { background: var(--mint); border-color: var(--mint); box-shadow: 0 5px 25px #10b98125; }
     .button-outline { background: transparent; border-color: var(--green-line); color: var(--mint); }
@@ -173,12 +172,11 @@
     .contact-option input:checked + span { border-color: #2c8a6a; color: #c5f7e5; background: #10241c; }
     .contact-option input:focus-visible + span { outline: 2px solid var(--mint); outline-offset: 3px; }
     .small-note { color: var(--muted); font-size: 12px; line-height: 1.6; }
-    .form-status { color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .form-status { color: #c5f7e5; font-size: 12px; line-height: 1.6; }
     .form-status[data-error] { color: #fecaca; }
     .form-status:empty { display: none; }
     .form-success { display: grid; justify-items: center; gap: 10px; padding: 18px 8px 23px; text-align: center; }
     .form-success .feature-icon { width: 48px; height: 48px; border-radius: 50%; }
-    .form-success .icon { width: 25px; height: 25px; }
     .form-success p { font-size: 16px; font-weight: 800; }
     dialog { position: fixed; inset: 0; width: min(420px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; overflow: auto; padding: 21px; color: var(--ink); }
     dialog::backdrop { background: #000b; backdrop-filter: blur(4px); }
@@ -457,9 +455,9 @@
           <p class="small-note" id="form-note">Отвечаю ежедневно в мессенджерах — текстом или аудиозвонком.</p>
           <p class="form-status" id="form-status" role="status"></p>
         </fieldset>
-        <div class="form-success" id="form-success" role="status" aria-labelledby="success-message" tabindex="-1" hidden>
+        <div class="form-success" id="form-success" role="status" tabindex="-1" hidden>
           <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
-          <p id="success-message">Спасибо! Заявка отправлена, скоро свяжусь с вами</p>
+          <p>Спасибо! Заявка отправлена, скоро свяжусь с вами</p>
         </div>
       </form>
     </section>
@@ -475,8 +473,8 @@
     <p class="small-note" id="contact-note">На связи ежедневно в мессенджерах — текстом или аудиозвонком.</p>
   </dialog>
   <script>
-    // URL обработчика, который принимает { text } и возвращает { ok: true } после доставки.
-    const FORM_ENDPOINT = "";
+    const TG_BOT_TOKEN = "9065313802:AAH5_LuzZN8Lomfdehgw08RNYraQOg2P440";
+    const TG_CHAT_ID = "295189061";
     const TG_URL = "https://t.me/x616proda";
     const WHATSAPP_URL = "https://wa.me/79502111128";
 
@@ -541,7 +539,7 @@
     let closeTimer;
 
     function setWidget(open) {
-      if (!open) {
+      if (!open && !success.hidden) {
         clearTimeout(closeTimer);
         success.hidden = true;
         formFields.hidden = false;
@@ -570,56 +568,52 @@
         input.disabled = !active;
         input.required = active;
         input.labels[0].hidden = !active;
-        input.setCustomValidity("");
       }
     }
+
+    form.addEventListener("input", (event) => {
+      if (event.target.name === "channel") updateContactFields();
+      event.target.setCustomValidity?.("");
+      showFormStatus("");
+    });
 
     function showFormStatus(message, error = false) {
       status.toggleAttribute("data-error", error);
       status.textContent = message;
     }
 
-    form.addEventListener("input", (event) => {
-      if (event.target.name === "channel") updateContactFields();
-      if (event.target.required) event.target.setCustomValidity("");
-      showFormStatus("");
-    });
-
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (formFields.disabled) return;
-      const nameField = form.elements.name;
-      const name = nameField.value.trim();
-      const channel = form.elements.channel.value;
-      const contactField = contactInputs[channel];
-      const contact = contactField.value.trim();
-      const wishes = form.elements.task.value.trim();
+
+      const fields = new FormData(form);
+      const channel = fields.get("channel");
+      const name = fields.get("name").trim();
+      const contact = fields.get(channel).trim();
+      const wishes = fields.get("task").trim();
       const isTelegram = channel === "telegram";
-      const validContact = isTelegram ? /^@?[a-z0-9_]{1,32}$/i.test(contact) : /^\+?[\d\s()-]+$/.test(contact) && /^\d{7,15}$/.test(contact.replace(/\D/g, ""));
-      nameField.setCustomValidity(name ? "" : "Укажите ваше имя.");
-      contactField.setCustomValidity(validContact ? "" : isTelegram ? "Укажите ник в Telegram, например @username." : "Укажите номер WhatsApp, например +7 900 000-00-00.");
+      const validContact = isTelegram
+        ? /^@?[a-z0-9_]{1,32}$/i.test(contact)
+        : /^\+?[\d\s()-]+$/.test(contact) && /^\d{7,15}$/.test(contact.replace(/\D/g, ""));
+
+      form.elements.name.setCustomValidity(name ? "" : "Укажите ваше имя.");
+      contactInputs[channel].setCustomValidity(validContact ? "" : "Проверьте контакт для связи.");
       if (!form.reportValidity()) return;
-      if (!FORM_ENDPOINT) {
-        showFormStatus(`Отправка с этой страницы недоступна. ${directContact}`, true);
-        return;
-      }
 
       const contactLine = isTelegram ? `Telegram: @${contact.replace(/^@/, "")}` : `WhatsApp: ${contact}`;
-      const message = ["Новая заявка с VASHsite", `Имя: ${name}`, contactLine];
-      if (wishes) message.push(`Пожелания: ${wishes}`);
-      const messageText = message.join("\n");
+      const lines = ["Новая заявка с VASHsite", `Имя: ${name}`, contactLine];
+      if (wishes) lines.push(`Пожелания: ${wishes}`);
+
       formFields.disabled = true;
       showFormStatus("Отправляем заявку…");
       try {
-        const response = await fetch(FORM_ENDPOINT, {
+        const response = await fetch("https://api.telegram.org/bot" + TG_BOT_TOKEN + "/sendMessage", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: messageText }),
+          body: new URLSearchParams({ chat_id: TG_CHAT_ID, text: lines.join("\n") }),
+          redirect: "error",
           signal: AbortSignal.timeout(12000)
         });
-        if (!response.ok || (await response.json())?.ok !== true) {
-          throw new Error("Доставка не подтверждена");
-        }
+        if (!response.ok || (await response.json())?.ok !== true) throw new Error("Доставка не подтверждена");
 
         form.reset();
         updateContactFields();
@@ -628,7 +622,7 @@
           formFields.hidden = true;
           success.hidden = false;
           success.focus();
-          closeTimer = setTimeout(() => setWidget(false), 3000);
+          closeTimer = setTimeout(() => setWidget(false), 4000);
         }
       } catch {
         showFormStatus(`Не удалось подтвердить отправку. ${directContact}`, true);
